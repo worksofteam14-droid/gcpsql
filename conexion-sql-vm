@@ -1,0 +1,55 @@
+mysql -h IP_CLOUDSQL -u root -p < init.sql
+mysql -h IP_CLOUDSQL -u root -p
+
+--- FORMA 3: VM como servidor MySQL (sin Cloud SQL) ------------
+
+# 1) Crear la VM (si ya existe vm-mysql de la forma 2, usa otro nombre)
+gcloud compute instances create vm-servidor --zone=us-central1-a --machine-type=e2-micro --image-family=debian-12 --image-project=debian-cloud --boot-disk-size=10GB
+
+# 2) [+] Etiquetarla y abrir el puerto 3306 en el firewall
+#    TU_IP = la IP desde donde te conectarás. En Cloud Shell: curl ifconfig.me
+gcloud compute instances add-tags vm-servidor --zone=us-central1-a --tags=mysql-server
+gcloud compute firewall-rules create permitir-mysql --allow=tcp:3306 --source-ranges=TU_IP/32 --target-tags=mysql-server
+
+# 3) [+] Entrar a la VM
+gcloud compute ssh vm-servidor --zone=us-central1-a
+
+# 4) DENTRO DE LA VM: instalar el SERVIDOR y descargar el script
+#    En Debian 12 este paquete instala MariaDB, compatible con init.sql
+sudo apt update && sudo apt upgrade -y
+sudo apt install -y default-mysql-server curl
+curl -L https://raw.githubusercontent.com/worksofteam14-droid/gcpsql/refs/heads/main/init.sql --output init.sql
+
+# 5) [+] DENTRO DE LA VM: ejecutar init.sql en el servidor local
+sudo mysql < init.sql
+
+# 6) [+] DENTRO DE LA VM: crear un usuario que pueda entrar desde fuera
+sudo mysql
+CREATE USER 'usuariovista' IDENTIFIED BY 'Prueba1#';
+GRANT ALL PRIVILEGES ON tienda_deportiva.* TO 'usuariovista';
+EXIT;
+
+# 7) [+] DENTRO DE LA VM: aceptar conexiones externas (por defecto solo locales)
+sudo sed -i 's/^bind-address.*/bind-address = 0.0.0.0/' /etc/mysql/mariadb.conf.d/50-server.cnf
+sudo systemctl restart mariadb
+exit
+
+# 8) Desde Cloud Shell: obtener la IP de la VM y conectarse a ella
+gcloud compute instances describe vm-servidor --zone=us-central1-a --format="get(networkInterfaces[0].accessConfigs[0].natIP)"
+mysql -h IP_VM -u alumno -p
+
+
+--- 4.4 Comprobar la carga (dentro de mysql, en cualquiera de las 3 formas)
+USE tienda_deportiva;
+SHOW TABLES;
+SELECT COUNT(*) AS total_clientes FROM clientes;   -- debe dar 25
+SELECT * FROM clientes ORDER BY id_cliente;
+
+--- 4.5 Script alternativo (el del laboratorio de tu compañero)
+# Crea la base PRUEBA con la tabla s_cliente
+curl -L https://raw.githubusercontent.com/aplicacionnubeuns/prueba/refs/heads/main/prueba.sql --output prueba.sql
+
+--- 4.6 [+] Eliminar los recursos al terminar (no se puede deshacer)
+gcloud sql instances delete MI_INSTANCIA
+gcloud compute instances delete vm-mysql vm-servidor --zone=us-central1-a
+gcloud compute firewall-rules delete permitir-mysql
