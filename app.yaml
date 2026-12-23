@@ -1,0 +1,6 @@
+runtime: php84
+
+handlers:
+
+  - url: /.*
+    script: auto
